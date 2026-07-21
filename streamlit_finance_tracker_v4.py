@@ -1,160 +1,271 @@
-
 import streamlit as st
 import pandas as pd
 from datetime import date
-import json
-from pathlib import Path
 from io import BytesIO
+from supabase import create_client
 
-DATA_FILE = "finance_data.json"
+# ==========================
+# CONFIG
+# ==========================
 
-st.set_page_config(page_title="PHP Finance Tracker", layout="centered")
-
-# Change these before publishing
 APP_USERNAME = "admin"
 APP_PASSWORD = "1234"
+
+SUPABASE_URL = st.secrets["https://fkeqcccoozschsjhtste.supabase.co/rest/v1/"]
+SUPABASE_KEY = st.secrets["sb_publishable_Qiu8O6sxoC_vN6FSh4jTfA_BuqWLYDX"]
+
+# ==========================
+# PAGE
+# ==========================
+
+st.set_page_config(
+    page_title="PHP Finance Tracker",
+    layout="centered"
+)
+
+# ==========================
+# LOGIN
+# ==========================
 
 if "logged_in" not in st.session_state:
     st.session_state.logged_in = False
 
 if not st.session_state.logged_in:
+
     st.title("🔐 Login")
 
     username = st.text_input("Username")
     password = st.text_input("Password", type="password")
 
     if st.button("Login"):
-        if username == APP_USERNAME and password == APP_PASSWORD:
+
+        if (
+            username == APP_USERNAME
+            and password == APP_PASSWORD
+        ):
             st.session_state.logged_in = True
             st.rerun()
+
         else:
             st.error("Invalid username or password")
 
     st.stop()
 
-def load_data():
-    if Path(DATA_FILE).exists():
-        with open(DATA_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {"goal": 100000, "transactions": []}
+# ==========================
+# SUPABASE
+# ==========================
 
-def save_data(data):
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+supabase = create_client(
+    SUPABASE_URL,
+    SUPABASE_KEY
+)
 
-data = load_data()
+# ==========================
+# HEADER
+# ==========================
 
 st.title("🇵🇭 Personal Finance Tracker")
 
-with st.sidebar:
-    st.header("Settings")
+if st.button("Logout"):
+    st.session_state.logged_in = False
+    st.rerun()
 
-    if st.button("Logout"):
-        st.session_state.logged_in = False
-        st.rerun()
-
-    goal = st.number_input(
-        "Savings Goal (₱)",
-        min_value=0.0,
-        value=float(data.get("goal", 100000))
-    )
-
-    data["goal"] = goal
-    save_data(data)
+# ==========================
+# ADD TRANSACTION
+# ==========================
 
 st.subheader("➕ Add Transaction")
 
-trans_date = st.date_input("Date", value=date.today())
+trans_date = st.date_input(
+    "Date",
+    value=date.today()
+)
 
 col1, col2 = st.columns(2)
 
 with col1:
-    trans_type = st.selectbox("Type", ["Income", "Expense"])
+    trans_type = st.selectbox(
+        "Type",
+        ["Income", "Expense"]
+    )
 
 with col2:
-    amount = st.number_input("Amount (₱)", min_value=0.0, step=100.0)
+    amount = st.number_input(
+        "Amount (₱)",
+        min_value=0.0,
+        step=100.0
+    )
 
 category = st.selectbox(
     "Category",
-    ["Food", "Bills", "Rent", "Transport",
-     "Shopping", "Entertainment",
-     "Salary", "Business", "Other"]
+    [
+        "Food",
+        "Bills",
+        "Rent",
+        "Transport",
+        "Shopping",
+        "Entertainment",
+        "Salary",
+        "Business",
+        "Other"
+    ]
 )
 
 description = st.text_input("Description")
 
-if st.button("Save Transaction", use_container_width=True):
-    data["transactions"].append({
-        "date": str(trans_date),
-        "type": trans_type,
-        "amount": amount if trans_type == "Income" else -amount,
-        "category": category,
-        "description": description
-    })
-    save_data(data)
-    st.success("Transaction saved")
-    st.rerun()
+if st.button("Save Transaction"):
 
-df = pd.DataFrame(data["transactions"])
+    final_amount = amount
 
-if not df.empty:
+    if trans_type == "Expense":
+        final_amount = -amount
+
+    try:
+
+        supabase.table(
+            "transactions"
+        ).insert({
+            "date": str(trans_date),
+            "type": trans_type,
+            "amount": final_amount,
+            "category": category,
+            "description": description
+        }).execute()
+
+        st.success("Transaction saved")
+
+        st.rerun()
+
+    except Exception as e:
+        st.error(str(e))
+
+# ==========================
+# LOAD TRANSACTIONS
+# ==========================
+
+try:
+
+    result = (
+        supabase
+        .table("transactions")
+        .select("*")
+        .order("id")
+        .execute()
+    )
+
+    rows = result.data
+
+except Exception as e:
+
+    st.error(e)
+
+    rows = []
+
+# ==========================
+# DASHBOARD
+# ==========================
+
+if rows:
+
+    df = pd.DataFrame(rows)
 
     balance = df["amount"].sum()
-    income = df[df["amount"] > 0]["amount"].sum()
-    expenses = abs(df[df["amount"] < 0]["amount"].sum())
+
+    income = (
+        df[df["amount"] > 0]["amount"]
+        .sum()
+    )
+
+    expenses = abs(
+        df[df["amount"] < 0]["amount"]
+        .sum()
+    )
 
     st.subheader("📊 Dashboard")
 
-    c1, c2, c3 = st.columns(3)
+    a, b, c = st.columns(3)
 
-    c1.metric("Balance", f"₱{balance:,.2f}")
-    c2.metric("Income", f"₱{income:,.2f}")
-    c3.metric("Expenses", f"₱{expenses:,.2f}")
+    a.metric(
+        "Balance",
+        f"₱{balance:,.2f}"
+    )
 
-    progress = (balance / goal * 100) if goal else 0
+    b.metric(
+        "Income",
+        f"₱{income:,.2f}"
+    )
 
-    st.progress(min(progress / 100, 1.0))
-    st.caption(f"Savings Goal Progress: {progress:.1f}%")
+    c.metric(
+        "Expenses",
+        f"₱{expenses:,.2f}"
+    )
 
-    st.subheader("📋 Transaction History")
+    st.subheader("📋 Transactions")
 
-    display_df = df.copy()
-    display_df.insert(0, "ID", range(1, len(display_df) + 1))
+    st.dataframe(
+        df,
+        use_container_width=True
+    )
 
-    st.dataframe(display_df, use_container_width=True)
+    # ==========================
+    # DELETE
+    # ==========================
 
     st.subheader("🗑 Delete Transaction")
 
-    options = [
-        f"{i+1} | {t['date']} | {t['category']} | ₱{abs(t['amount']):,.2f}"
-        for i, t in enumerate(data["transactions"])
-    ]
+    selected_id = st.selectbox(
+        "Select ID",
+        df["id"].tolist()
+    )
 
-    selected = st.selectbox("Choose transaction", options)
+    if st.button("Delete Selected"):
 
-    if st.button("Delete Selected", use_container_width=True):
-        idx = int(selected.split("|")[0].strip()) - 1
-        del data["transactions"][idx]
-        save_data(data)
-        st.success("Transaction deleted")
-        st.rerun()
+        try:
+
+            (
+                supabase
+                .table("transactions")
+                .delete()
+                .eq("id", selected_id)
+                .execute()
+            )
+
+            st.success(
+                "Transaction deleted"
+            )
+
+            st.rerun()
+
+        except Exception as e:
+
+            st.error(str(e))
+
+    # ==========================
+    # EXCEL EXPORT
+    # ==========================
 
     output = BytesIO()
 
-    with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        display_df.to_excel(
+    with pd.ExcelWriter(
+        output,
+        engine="openpyxl"
+    ) as writer:
+
+        df.to_excel(
             writer,
-            sheet_name="Transactions",
-            index=False
+            index=False,
+            sheet_name="Transactions"
         )
 
     st.download_button(
         "📥 Download Excel Report",
         output.getvalue(),
         "finance_report.xlsx",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
 
 else:
-    st.info("No transactions yet.")
+
+    st.info(
+        "No transactions yet."
+    )
