@@ -11,8 +11,8 @@ from supabase import create_client
 APP_USERNAME = "admin"
 APP_PASSWORD = "1234"
 
-SUPABASE_URL = st.secrets["https://fkeqcccoozschsjhtste.supabase.co/rest/v1/"]
-SUPABASE_KEY = st.secrets["sb_publishable_Qiu8O6sxoC_vN6FSh4jTfA_BuqWLYDX"]
+SUPABASE_URL = "https://fkeqcccoozschsjhtste.supabase.co/rest/v1/"
+SUPABASE_KEY = "sb_publishable_Qiu8O6sxoC_vN6FSh4jTfA_BuqWLYDX"
 
 # ==========================
 # PAGE
